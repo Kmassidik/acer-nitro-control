@@ -10,11 +10,19 @@ Type=simple
 # two processes racing over the same easyeffects_sink -> audio on/off
 # flip-flop) is terminated before a new one starts.
 ExecStartPre=/bin/sh -c 'pkill -x easyeffects 2>/dev/null; sleep 1; true'
-ExecStartPre=/usr/bin/sleep 1
+# Linger=yes means this unit is reached at BOOT, before any Wayland
+# session exists. Qt then aborts in init_platform ("could not connect to
+# display") and Restart=on-failure loops forever, producing 100s of 1.2MB
+# core dumps per boot (4083 observed on 2026-12-03, KDE crash processors
+# at 112% CPU -> fans ramp while the screen is locked). Wait for the
+# session socket instead of crashing; only then start.
+ExecStartPre=/bin/sh -c 'd="${WAYLAND_DISPLAY:-wayland-0}"; for i in $(seq 1 75); do [ -S "$XDG_RUNTIME_DIR/$d" ] && exit 0; compgen -G "$XDG_RUNTIME_DIR/wayland-*" >/dev/null && exit 0; sleep 1; done; exit 1'
 ExecStart=/usr/bin/easyeffects --service-mode
 ExecStartPost=/bin/sh -c 'for i in 1 2 3 4 5; do timeout 8 /usr/bin/easyeffects -l Boosted 2>/dev/null && exit 0; sleep 1; done; exit 0'
 Restart=on-failure
-RestartSec=5
+RestartSec=10
+# Never write core dumps for this unit (crash churn fed drkonqi->fan ramp).
+LimitCORE=0
 
 [Install]
 WantedBy=default.target

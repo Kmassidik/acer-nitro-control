@@ -1,0 +1,11 @@
+[Unit]
+Description=Run audio-guard E2E check at login and daily
+
+[Timer]
+OnStartupSec=3min
+OnUnitActiveSec=12h
+Persistent=false
+Unit=nitro-audio-guard-test.service
+
+[Install]
+WantedBy=timers.target

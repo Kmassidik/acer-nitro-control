@@ -1,0 +1,8 @@
+[Unit]
+Description=Desktop audio-guard E2E regression check
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash %h/Desktop/nitro-control/tests/run-e2e-notify.sh
+TimeoutStartSec=180

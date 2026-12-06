@@ -18,9 +18,19 @@ ExecStartPre=/bin/sh -c 'pkill -x easyeffects 2>/dev/null; sleep 1; true'
 # session socket instead of crashing; only then start.
 ExecStartPre=/bin/sh -c 'd="${WAYLAND_DISPLAY:-wayland-0}"; for i in $(seq 1 75); do [ -S "$XDG_RUNTIME_DIR/$d" ] && exit 0; compgen -G "$XDG_RUNTIME_DIR/wayland-*" >/dev/null && exit 0; sleep 1; done; exit 1'
 ExecStart=/usr/bin/easyeffects --service-mode
-ExecStartPost=/bin/sh -c 'for i in 1 2 3 4 5; do timeout 8 /usr/bin/easyeffects -l Boosted 2>/dev/null && exit 0; sleep 1; done; exit 0'
+# Preset load must NOT block service start: userspace default TimeoutStartSec
+# is 45s and the retry loop could consume exactly that, so systemd killed
+# the unit at the boundary (2026-12-06 08:59-09:00: "start-post operation
+# timed out"), Restart=on-failure relaunched it -> the virtual sink vanished
+# and reappeared every ~60s = "audio devices open and close automatically".
+# Fire-and-forget: detach into the background and let the service be ACTIVE
+# immediately. The retry loop keeps working on its own.
+ExecStartPost=/bin/sh -c 'setsid /bin/sh -c "for i in 1 2 3 4 5 6 7 8; do timeout 5 /usr/bin/easyeffects -l Boosted >/dev/null 2>&1 && exit 0; sleep 2; done" >/dev/null 2>&1 < /dev/null & exit 0'
 Restart=on-failure
 RestartSec=10
+# Belt and braces: even if a future ExecStartPost blocks, never kill the
+# service at systemd's 45s default.
+TimeoutStartSec=120
 # Never write core dumps for this unit (crash churn fed drkonqi->fan ramp).
 LimitCORE=0
 

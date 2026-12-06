@@ -159,6 +159,32 @@ if [ -f "$HEAL_LOG" ]; then
     else bad "heal log grew without state changes (stamping)" "+$((after-before)) lines"; tail -2 "$HEAL_LOG"; fi
 else info "no heal log yet"; ok "skipped: no heal log"; fi
 
+# ---------- T12: service must not flap (start-post timeout loop) ----------
+echo "[T12] easyeffects service is not restart-looping"
+# Incident 2026-12-06: a BLOCKING ExecStartPost (preset load retry) consumed
+# systemd's 45s start timeout exactly -> unit killed at the boundary ->
+# Restart=on-failure -> the EE sink vanished/reappeared every ~60s.
+esp=$(grep -E '^ExecStartPost=' "$UNIT" 2>/dev/null)
+if printf '%s' "$esp" | grep -qE 'setsid|& exit 0|&$'; then
+    ok "ExecStartPost is fire-and-forget (cannot block startup)"
+else bad "ExecStartPost blocks service startup" "$esp"; fi
+if [ "$(systemctl --user is-active easyeffects 2>/dev/null)" = active ]; then
+    n1=$(systemctl --user show easyeffects -p NRestarts --value 2>/dev/null)
+    sleep 12
+    n2=$(systemctl --user show easyeffects -p NRestarts --value 2>/dev/null)
+    if [ "${n1:-0}" = "${n2:-0}" ]; then ok "no restarts within 12s window (NRestarts=$n2)"
+    else bad "service restarted during idle window" "$n1 -> $n2 restarts"; fi
+else info "skipped (EE inactive)"; ok "skipped: EE inactive"
+fi
+
+# ---------- T13: EQ preset actually loaded ----------
+echo "[T13] EasyEffects output preset is loaded"
+if [ "$(systemctl --user is-active easyeffects 2>/dev/null)" = active ]; then
+    loaded=$(timeout 8 easyeffects -s 2>/dev/null | awk -F': ' '/output/{print $2; exit}')
+    if [ -n "${loaded// /}" ]; then ok "preset loaded: $loaded"; else bad "no output preset loaded"; fi
+else info "skipped (EE inactive)"; ok "skipped: EE inactive"
+fi
+
 echo
 echo "== summary: $PASS passed, $FAIL failed =="
 if [ "$FAIL" -gt 0 ]; then
